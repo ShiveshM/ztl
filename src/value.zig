@@ -16,7 +16,7 @@ pub const Value = union(enum) {
     ref: *Ref,
     string: []const u8,
 
-    pub fn format(self: Value, _: []const u8, _: anytype, writer: anytype) !void {
+    pub fn format(self: Value, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         return self.write(writer, false);
     }
 
@@ -34,9 +34,9 @@ pub const Value = union(enum) {
 
     pub fn write(self: Value, writer: anytype, escape: bool) !void {
         switch (self) {
-            .i64 => |v| return std.fmt.formatInt(v, 10, .lower, .{}, writer),
+            .i64 => |v| return writer.print("{d}", .{v}),
             .bool => |v| return writer.writeAll(if (v) "true" else "false"),
-            .f64 => |v| return std.fmt.format(writer, "{d}", .{v}),
+            .f64 => |v| return writer.print("{d}", .{v}),
             .null => return writer.writeAll("null"),
             .string => |v| if (escape) try writeStringEscaped(writer, v) else try writer.writeAll(v),
             .ref => |ref| switch (ref.value) {
@@ -290,13 +290,13 @@ pub const KeyValue = union(enum) {
     i64: i64,
     string: []const u8,
 
-    pub fn format(self: KeyValue, _: []const u8, _: anytype, writer: anytype) !void {
+    pub fn format(self: KeyValue, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         return self.write(writer, false);
     }
 
     pub fn write(self: KeyValue, writer: anytype, escape: bool) !void {
         switch (self) {
-            .i64 => |v| return std.fmt.formatInt(v, 10, .lower, .{}, writer),
+            .i64 => |v| return writer.print("{d}", .{v}),
             .string => |v| if (escape) try writeStringEscaped(writer, v) else try writer.writeAll(v),
         }
     }
@@ -531,34 +531,23 @@ test "Value: equal" {
 }
 
 test "writeStringEscaped" {
-    var buf = std.ArrayList(u8).init(t.allocator);
-    defer buf.deinit();
-
-    // {
-    //     try writeStringEscaped(buf.writer(), "hello world");
-    //     try t.expectString("hello world", buf.items);
-    //     buf.clearRetainingCapacity();
-    // }
-
-    // {
-    //     try writeStringEscaped(buf.writer(), "<>\"'&");
-    //     try t.expectString("&lt;&gt;&#34;&#39;&amp;", buf.items);
-    //     buf.clearRetainingCapacity();
-    // }
+    var aw: std.Io.Writer.Allocating = .init(t.allocator);
+    defer aw.deinit();
 
     {
-        try writeStringEscaped(buf.writer(), " < > \" ' & ");
-        try t.expectString(" &lt; &gt; &#34; &#39; &amp; ", buf.items);
-        buf.clearRetainingCapacity();
+        try writeStringEscaped(&aw.writer, " < > \" ' & ");
+        try t.expectString(" &lt; &gt; &#34; &#39; &amp; ", aw.writer.buffer[0..aw.writer.end]);
     }
 }
 
 fn assertFormat(expected: []const u8, value: Value) !void {
-    var arr = std.ArrayList(u8).init(t.allocator);
-    defer arr.deinit();
+    var aw: std.Io.Writer.Allocating = .init(t.allocator);
+    defer aw.deinit();
 
-    try std.fmt.format(arr.writer(), "{}", .{value});
-    try t.expectString(expected, arr.items);
+    aw.writer.print("{f}", .{value}) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+    };
+    try t.expectString(expected, aw.writer.buffer[0..aw.writer.end]);
 }
 
 fn assertEqual(expected: bool, left: Value, right: Value) !void {

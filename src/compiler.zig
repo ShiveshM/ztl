@@ -847,7 +847,7 @@ pub fn Compiler(comptime A: type) type {
 
                         // Ask the app for the include source
                         const result = self.app.partial(self.arena, self.opts.key, include_key) catch |err| {
-                            try self.setErrorFmt("Failed to load partial: '{s}'. Load Error: {}", .{ include_key, err });
+                            try self.setErrorFmt("Failed to load partial: '{s}'. Load Error: {any}", .{ include_key, err });
                             return error.PartialLoadError;
                         } orelse {
                             try self.setErrorFmt("Unknown partial: '{s}'", .{include_key});
@@ -1162,7 +1162,7 @@ pub fn Compiler(comptime A: type) type {
                         .IDENTIFIER => |k| try self.stringLiteral(k),
                         .STRING => |k| try self.stringLiteral(k),
                         else => {
-                            try self.setErrorFmt("Map key must be an integer, string or identifier, got {} ({s})", .{ current_token, @tagName(current_token) });
+                            try self.setErrorFmt("Map key must be an integer, string or identifier, got {f} ({s})", .{ current_token, @tagName(current_token) });
                             return error.InvalidMapKeyType;
                         },
                     }
@@ -1548,7 +1548,7 @@ pub fn Compiler(comptime A: type) type {
 
         fn setExpectationError(self: *Self, comptime message: []const u8) Error!void {
             const current_token = self.current;
-            return self.setErrorFmt("Expected " ++ message ++ ", got {} ({s})", .{ current_token, @tagName(current_token) });
+            return self.setErrorFmt("Expected " ++ message ++ ", got {f} ({s})", .{ current_token, @tagName(current_token) });
         }
 
         fn setErrorMaxArity(self: *Self, name: []const u8) !void {
@@ -3675,29 +3675,32 @@ fn testReturnValueWithApp(comptime App: type, app: App, expected: Value, comptim
         var error_report = ztl.CompileErrorReport{};
         var c = try Compiler(App).init(allocator, app, .{ .error_report = &error_report });
         c.compile("<% " ++ src ++ "%>") catch |err| {
-            std.debug.print("Compilation error: {any}\n{}\n", .{ err, error_report });
+            std.debug.print("Compilation error: {any}\n{f}\n", .{ err, error_report });
             return err;
         };
         break :blk try c.writer.toBytes(allocator);
     };
 
-    // disassemble(App, allocator, byte_code, std.io.getStdErr().writer()) catch unreachable;
-
     var vm = ztl.VM(App).init(allocator, app);
 
-    var buf: std.ArrayListUnmanaged(u8) = .{};
-    const value = vm.run(byte_code, buf.writer(t.allocator)) catch |err| {
+    var aw: std.Io.Writer.Allocating = .init(t.allocator);
+    const value = vm.run(byte_code, &aw.writer) catch |err| {
         std.debug.print("{any}", .{err});
         if (vm.err) |e| {
             std.debug.print("{any} {s}\n", .{ err, e });
         }
-        disassemble(App, allocator, byte_code, std.io.getStdErr().writer()) catch unreachable;
+        {
+            var stderr_buf: [4096]u8 = undefined;
+            var stderr_w = std.fs.File.stderr().writer(&stderr_buf);
+            disassemble(App, allocator, byte_code, &stderr_w.interface) catch unreachable;
+            stderr_w.interface.flush() catch {};
+        }
         return err;
     };
 
     const is_equal = expected.equal(value) catch false;
     if (is_equal == false) {
-        std.debug.print("{any} != {any}\n", .{ expected, value });
+        std.debug.print("{f} != {f}\n", .{ expected, value });
         return error.NotEqual;
     }
     vm.release(value);
@@ -3713,12 +3716,15 @@ fn testErrorWithApp(comptime App: type, app: App, expected: []const u8, comptime
     var c = Compiler(App).init(t.arena.allocator(), app, .{ .error_report = &error_report }) catch unreachable;
 
     c.compile("<% " ++ src ++ " %>") catch {
-        var buf = std.ArrayListUnmanaged(u8){};
-        defer buf.deinit(t.allocator);
+        var aw: std.Io.Writer.Allocating = .init(t.allocator);
+        defer aw.deinit();
 
-        try std.fmt.format(buf.writer(t.allocator), "{}", .{error_report});
-        if (std.mem.indexOf(u8, buf.items, expected) == null) {
-            std.debug.print("Wrong error\nexpected: '{s}'\nactual:   '{s}'\n", .{ expected, buf.items });
+        aw.writer.print("{f}", .{error_report}) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+        };
+        const actual = aw.writer.buffer[0..aw.writer.end];
+        if (std.mem.indexOf(u8, actual, expected) == null) {
+            std.debug.print("Wrong error\nexpected: '{s}'\nactual:   '{s}'\n", .{ expected, actual });
             return error.WrongError;
         }
         return;
@@ -3735,22 +3741,21 @@ fn testRuntimeError(expected: []const u8, comptime src: []const u8) !void {
     var error_report = ztl.CompileErrorReport{};
     var c = try Compiler(void).init(t.arena.allocator(), {}, .{ .error_report = &error_report });
     c.compile("<% " ++ src ++ " %>") catch |err| {
-        std.debug.print("Compilation error: {any}\n{}\n", .{ err, error_report });
+        std.debug.print("Compilation error: {any}\n{f}\n", .{ err, error_report });
         return err;
     };
 
     const byte_code = try c.writer.toBytes(t.allocator);
     defer t.allocator.free(byte_code);
-    // disassemble({}, t.allocator, byte_code, std.io.getStdErr().writer()) catch unreachable;
 
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
     var vm = ztl.VM(void).init(arena.allocator(), {});
     try checkVMForLeaks(&vm);
 
-    var buf: std.ArrayListUnmanaged(u8) = .{};
-    defer buf.deinit(t.allocator);
-    _ = vm.run(byte_code, buf.writer(t.allocator)) catch {
+    var aw: std.Io.Writer.Allocating = .init(t.allocator);
+    defer aw.deinit();
+    _ = vm.run(byte_code, &aw.writer) catch {
         if (std.mem.indexOf(u8, vm.err.?, expected) == null) {
             std.debug.print("Wrong error, expected: {s} but got:\n{s}\n", .{ expected, vm.err.? });
             return error.WrongError;

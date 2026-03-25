@@ -409,13 +409,13 @@ pub const Token = union(enum) {
     VAR,
     WHILE,
 
-    pub fn format(self: Token, comptime _: []const u8, _: std.fmt.FormatOptions, writer: anytype) !void {
+    pub fn format(self: Token, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
             .AND => return writer.writeAll("and"),
             .BANG => return writer.writeAll("!"),
             .BANG_EQUAL => return writer.writeAll("!="),
             .BOF => return writer.writeAll("<bof>"),
-            .BOOLEAN => |v| try std.fmt.format(writer, "boolean '{any}'", .{v}),
+            .BOOLEAN => |v| try writer.print("boolean '{any}'", .{v}),
             .BREAK => return writer.writeAll("break"),
             .COLON => return writer.writeAll("colon"),
             .COMMA => return writer.writeAll("comma"),
@@ -426,15 +426,15 @@ pub const Token = union(enum) {
             .EOF => return writer.writeAll("<eof>"),
             .EQUAL => return writer.writeAll("="),
             .EQUAL_EQUAL => return writer.writeAll("=="),
-            .FLOAT => |v| try std.fmt.format(writer, "float '{d}'", .{v}),
+            .FLOAT => |v| try writer.print("float '{d}'", .{v}),
             .FN => return writer.writeAll("fn"),
             .FOR => return writer.writeAll("for"),
             .FOREACH => return writer.writeAll("foreach"),
             .GREATER => return writer.writeAll(">"),
             .GREATER_EQUAL => return writer.writeAll(">="),
-            .IDENTIFIER => |v| try std.fmt.format(writer, "identifier '{s}'", .{v}),
+            .IDENTIFIER => |v| try writer.print("identifier '{s}'", .{v}),
             .IF => return writer.writeAll("if"),
-            .INTEGER => |v| try std.fmt.format(writer, "integer '{any}'", .{v}),
+            .INTEGER => |v| try writer.print("integer '{any}'", .{v}),
             .LEFT_BRACE => return writer.writeAll("{"),
             .LEFT_BRACKET => return writer.writeAll("["),
             .LEFT_PARENTHESIS => return writer.writeAll("("),
@@ -463,14 +463,22 @@ pub const Token = union(enum) {
             .SEMICOLON => return writer.writeAll(";"),
             .SLASH => return writer.writeAll("\\"),
             .STAR => return writer.writeAll("*"),
-            .STRING => |v| try std.fmt.format(writer, "string '{s}'", .{v}),
+            .STRING => |v| try writer.print("string '{s}'", .{v}),
             .VAR => return writer.writeAll("var"),
             .WHILE => return writer.writeAll("while"),
         }
     }
 };
 
-pub const Error = error{ OutOfMemory, UnterminatedString, UnexpectedCharacter, InvalidFloat, InvalidInteger, InvalidEscapeSequence, IdentifierTooLong };
+pub const Error = error{
+    OutOfMemory,
+    UnterminatedString,
+    UnexpectedCharacter,
+    InvalidFloat,
+    InvalidInteger,
+    InvalidEscapeSequence,
+    IdentifierTooLong,
+};
 
 pub fn asUint(comptime string: anytype) @Type(std.builtin.Type{
     .int = .{

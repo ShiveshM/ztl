@@ -213,7 +213,7 @@ pub fn VM(comptime App: type) type {
                             .i64 => |n| v.i64 = -n,
                             .f64 => |n| v.f64 = -n,
                             else => {
-                                try self.setErrorFmt("Cannot negate non-numeric value: -{s}", .{v.*});
+                                try self.setErrorFmt("Cannot negate non-numeric value: -{f}", .{v.*});
                                 return error.TypeError;
                             },
                         }
@@ -223,7 +223,7 @@ pub fn VM(comptime App: type) type {
                         switch (v.*) {
                             .bool => |b| v.bool = !b,
                             else => {
-                                try self.setErrorFmt("Cannot inverse non-boolean value: !{s}", .{v.*});
+                                try self.setErrorFmt("Cannot inverse non-boolean value: !{f}", .{v.*});
                                 return error.TypeError;
                             },
                         }
@@ -512,13 +512,16 @@ pub fn VM(comptime App: type) type {
                             {
                                 std.debug.lockStdErr();
                                 defer std.debug.unlockStdErr();
-                                const stderr = std.io.getStdErr().writer();
+                                var stderr_buf: [4096]u8 = undefined;
+                                var stderr_writer = std.fs.File.stderr().writer(&stderr_buf);
+                                const stderr = &stderr_writer.interface;
                                 try items[start_index].write(stderr, false);
                                 for (items[start_index + 1 ..]) |value| {
                                     try stderr.writeAll(" ");
                                     try value.write(stderr, false);
                                 }
                                 try stderr.writeAll("\n");
+                                try stderr.flush();
                             }
                             self.releaseCount(stack, arity);
                         }
@@ -627,7 +630,7 @@ pub fn VM(comptime App: type) type {
                     }
                 },
             }
-            try self.setErrorFmt("Cannot add non-numeric value: {s} + {s}", .{ left, right });
+            try self.setErrorFmt("Cannot add non-numeric value: {f} + {f}", .{ left, right });
             return error.TypeError;
         }
 
@@ -645,7 +648,7 @@ pub fn VM(comptime App: type) type {
                 },
                 else => {},
             }
-            try self.setErrorFmt("Cannot subtract non-numeric value: {s} - {s}", .{ left, right });
+            try self.setErrorFmt("Cannot subtract non-numeric value: {f} - {f}", .{ left, right });
             return error.TypeError;
         }
 
@@ -663,7 +666,7 @@ pub fn VM(comptime App: type) type {
                 },
                 else => {},
             }
-            try self.setErrorFmt("Cannot multiply non-numeric value: {s} - {s}", .{ left, right });
+            try self.setErrorFmt("Cannot multiply non-numeric value: {f} * {f}", .{ left, right });
             return error.TypeError;
         }
 
@@ -681,7 +684,7 @@ pub fn VM(comptime App: type) type {
                 },
                 else => {},
             }
-            try self.setErrorFmt("Cannot divide non-numeric value: {s} - {s}", .{ left, right });
+            try self.setErrorFmt("Cannot divide non-numeric value: {f} / {f}", .{ left, right });
             return error.TypeError;
         }
 
@@ -693,7 +696,7 @@ pub fn VM(comptime App: type) type {
                 },
                 else => {},
             }
-            try self.setErrorFmt("Cannot take remainder of non-integer value: {s} - {s}", .{ left, right });
+            try self.setErrorFmt("Cannot take remainder of non-integer value: {f} % {f}", .{ left, right });
             return error.TypeError;
         }
 
@@ -722,7 +725,7 @@ pub fn VM(comptime App: type) type {
 
         fn equal(self: *Self, left: Value, right: Value) ComparisonError!bool {
             return left.equal(right) catch {
-                try self.setErrorFmt("Incompatible type comparison: {s} == {s} ({s}, {s})", .{ left, right, left.friendlyName(), right.friendlyName() });
+                try self.setErrorFmt("Incompatible type comparison: {f} == {f} ({s}, {s})", .{ left, right, left.friendlyName(), right.friendlyName() });
                 return error.TypeError;
             };
         }
@@ -745,7 +748,7 @@ pub fn VM(comptime App: type) type {
                 },
                 else => {},
             }
-            try self.setErrorFmt("Incompatible type comparison: {s} > {s} ({s}, {s})", .{ left, right, left.friendlyName(), right.friendlyName() });
+            try self.setErrorFmt("Incompatible type comparison: {f} > {f} ({s}, {s})", .{ left, right, left.friendlyName(), right.friendlyName() });
             return error.TypeError;
         }
 
@@ -767,7 +770,7 @@ pub fn VM(comptime App: type) type {
                 },
                 else => {},
             }
-            try self.setErrorFmt("Incompatible type comparison: {s} < {s} ({s}, {s})", .{ left, right, left.friendlyName(), right.friendlyName() });
+            try self.setErrorFmt("Incompatible type comparison: {f} < {f} ({s}, {s})", .{ left, right, left.friendlyName(), right.friendlyName() });
             return error.TypeError;
         }
 
@@ -903,7 +906,7 @@ pub fn VM(comptime App: type) type {
                 .ref => |ref| switch (ref.value) {
                     .map => |*map| {
                         const value = map.getPtr(.{ .string = index }) orelse {
-                            try self.setErrorFmt("Map does not contain key '{d}'", .{index});
+                            try self.setErrorFmt("Map does not contain key '{s}'", .{index});
                             return error.MissingKey;
                         };
                         value.* = try self.add(value.*, incr);

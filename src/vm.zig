@@ -46,7 +46,7 @@ pub fn VM(comptime App: type) type {
 
         // See template.zig's hack around globals to see why we're doing this
         pub fn prepareForGlobals(self: *Self, count: usize) !void {
-            return self._globals.appendNTimes(self._allocator, .{.null = {}}, count);
+            return self._globals.appendNTimes(self._allocator, .{ .null = {} }, count);
         }
 
         pub fn injectGlobal(self: *Self, value: Value, i: usize) void {
@@ -97,7 +97,6 @@ pub fn VM(comptime App: type) type {
             var stack = &self._stack;
             var globals = &self._globals;
             var frame_pointer: usize = 0;
-
 
             while (true) {
                 const op_code: OpCode = @enumFromInt(ip[0]);
@@ -1142,7 +1141,6 @@ pub fn VM(comptime App: type) type {
         }
 
         fn releaseCount(self: *Self, stack: *Stack, n: usize) void {
-
             const items = stack.items;
             const current_len = items.len;
             std.debug.assert(current_len >= n);
@@ -1176,7 +1174,6 @@ pub fn VM(comptime App: type) type {
                         for (list.items) |value| {
                             self.release(value);
                         }
-
                     }
                     list.deinit(self._allocator);
                 },
@@ -1232,7 +1229,8 @@ pub fn VM(comptime App: type) type {
                         },
                         else => return self.createValue(zig.*),
                     }
-                    .many, .slice => {
+                        .many,
+                    .slice => {
                         if (ptr.size == .many and ptr.sentinel_ptr == null) {
                             return error.UnsupportedType;
                         }
